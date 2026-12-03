@@ -176,7 +176,9 @@ class ConfidenceEnhancer:
         # Compute similarity matrix
         if self.metric_neighbors == 'cosine_similarity':
             sim_matrix = cosine_similarity(
-                X_test_scaled[self.info["x_columns"]], X_synth_scale[self.info["x_columns"]])
+                X_test_scaled[self.info["x_columns"]],
+                X_synth_scaled[self.info["x_columns"]],
+            )
 
         neighbors = []
 

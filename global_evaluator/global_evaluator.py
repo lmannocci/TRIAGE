@@ -1,3 +1,4 @@
+import glob
 import os
 import re
 from typing import Optional
@@ -24,6 +25,369 @@ class GlobalEvaluator:
         self.dm = DirectoryManager(lm, results_path)
 
     @log_method
+    def plot_synthetic_neighbor_similarity_distributions(
+        self,
+        synthesizer_name: str = "ctgan",
+        epochs: int = 2000,
+        metric_neighbors: str = "cosine_similarity",
+        n_neighbors: int = 10,
+        transformation: str = "raw",
+    ) -> pd.DataFrame:
+        """Plot selected synthetic-neighbor similarity distributions by dataset.
+
+        For every dataset, the method loads the raw cosine similarities from
+        the active synthetic-data run's ``neighbors_df.csv``. It recomputes
+        their sample mean and standard deviation and verifies that they match
+        the values saved in ``analysis/neighbors_summary.csv``, which are the
+        values reported in the synthesizer-quality table. The method saves a
+        five-panel density-histogram overview, one title-free figure per
+        dataset, and a summary of the validated statistics. The
+        ``log_expanded`` transformation applies ``-log10(1 - similarity)``
+        to make differences near perfect cosine similarity visible.
+
+        Args:
+            synthesizer_name: Synthesizer directory-name component to select.
+            epochs: Synthesizer training epochs used to select active runs.
+            metric_neighbors: Neighbor metric directory-name component.
+            n_neighbors: Number of selected synthetic neighbors per test row.
+            transformation: ``"raw"`` plots the original cosine similarities.
+                ``"log_expanded"`` applies ``-log10(1 - similarity)`` and
+                labels ticks with their corresponding original similarities.
+
+        Returns:
+            pandas.DataFrame: One validated similarity-statistics row per
+            dataset, including the raw-value mean and standard deviation.
+
+        Raises:
+            FileNotFoundError: If an active neighbor-results file is missing.
+            ValueError: If multiple active runs are found, raw similarity
+                values are invalid, their statistics do not match the saved
+                neighbor summary, or the requested transformation is unknown.
+        """
+        if transformation not in {"raw", "log_expanded"}:
+            raise ValueError(
+                "transformation must be either 'raw' or 'log_expanded', "
+                f"received {transformation!r}."
+            )
+
+        filename_suffix = "" if transformation == "raw" else "_log_transformed"
+        similarities_by_dataset = {}
+        statistics_by_dataset = {}
+        summary_rows = []
+
+        for dataset_prefix in av_datasets:
+            neighbors_path, summary_path = self._active_neighbor_similarity_paths(
+                dataset_prefix=dataset_prefix,
+                synthesizer_name=synthesizer_name,
+                epochs=epochs,
+                metric_neighbors=metric_neighbors,
+                n_neighbors=n_neighbors,
+            )
+            neighbors_df = self.ch.read_dataframe(neighbors_path, dtype=dtype)
+            if "similarity" not in neighbors_df.columns:
+                raise ValueError(
+                    f"Missing similarity column for dataset={dataset_prefix}: "
+                    f"{neighbors_path}."
+                )
+            similarities = pd.to_numeric(
+                neighbors_df["similarity"], errors="coerce"
+            ).dropna()
+            if similarities.empty:
+                raise ValueError(
+                    f"No valid similarity values found for dataset={dataset_prefix}."
+                )
+
+            similarity_mean = float(similarities.mean())
+            similarity_std = float(similarities.std(ddof=1))
+            summary_df = self.ch.read_dataframe(summary_path, dtype=dtype)
+            if len(summary_df) != 1:
+                raise ValueError(
+                    "Expected exactly one neighbor-summary row for "
+                    f"dataset={dataset_prefix}; found {len(summary_df)}."
+                )
+            saved_mean = float(pd.to_numeric(
+                summary_df.iloc[0]["similarity_mean"], errors="raise"
+            ))
+            saved_std = float(pd.to_numeric(
+                summary_df.iloc[0]["similarity_std"], errors="raise"
+            ))
+            if not (
+                np.isclose(similarity_mean, saved_mean, rtol=0.0, atol=1e-12)
+                and np.isclose(similarity_std, saved_std, rtol=0.0, atol=1e-12)
+            ):
+                raise ValueError(
+                    "Raw similarity statistics do not match neighbors_summary "
+                    f"for dataset={dataset_prefix}: raw=({similarity_mean}, "
+                    f"{similarity_std}), saved=({saved_mean}, {saved_std})."
+                )
+
+            similarities_by_dataset[dataset_prefix] = similarities
+            statistics_by_dataset[dataset_prefix] = (
+                similarity_mean,
+                similarity_std,
+            )
+
+            summary_rows.append({
+                "dataset_prefix": dataset_prefix,
+                "n_similarity_values": len(similarities),
+                "similarity_mean": similarity_mean,
+                "similarity_std": similarity_std,
+                "summary_similarity_mean": saved_mean,
+                "summary_similarity_std": saved_std,
+            })
+
+        fig, axes = plt.subplots(2, 3, figsize=(13.5, 8.2), dpi=dpi)
+        for axis, dataset_prefix in zip(axes.flat, av_datasets):
+            similarity_mean, similarity_std = statistics_by_dataset[dataset_prefix]
+            self._plot_synthetic_neighbor_similarity_distribution_axis(
+                axis=axis,
+                similarities=similarities_by_dataset[dataset_prefix],
+                dataset_prefix=dataset_prefix,
+                similarity_mean=similarity_mean,
+                similarity_std=similarity_std,
+                title=dataset_prefix,
+                transformation=transformation,
+            )
+        axes[1, 2].axis("off")
+        fig.tight_layout()
+        fig.savefig(
+            f"{self.dm.synthetic_neighbors_analysis_path}"
+            f"synthetic_neighbor_similarity_distributions{filename_suffix}.png",
+            dpi=dpi,
+            bbox_inches="tight",
+        )
+        plt.close(fig)
+
+        for dataset_prefix in av_datasets:
+            similarity_mean, similarity_std = statistics_by_dataset[dataset_prefix]
+            single_fig, axis = plt.subplots(figsize=(6, 2.5), dpi=dpi)
+            self._plot_synthetic_neighbor_similarity_distribution_axis(
+                axis=axis,
+                similarities=similarities_by_dataset[dataset_prefix],
+                dataset_prefix=dataset_prefix,
+                similarity_mean=similarity_mean,
+                similarity_std=similarity_std,
+                title=None,
+                transformation=transformation,
+            )
+            single_fig.tight_layout()
+            single_fig.savefig(
+                f"{self.dm.synthetic_neighbors_analysis_path}"
+                f"{dataset_prefix}_synthetic_neighbor_similarity_distribution"
+                f"{filename_suffix}.png",
+                dpi=dpi,
+                bbox_inches="tight",
+            )
+            plt.close(single_fig)
+
+        self._save_synthetic_neighbor_similarity_legend()
+
+        summary_output = pd.DataFrame(summary_rows)
+        self.ch.save_dataframe(
+            summary_output,
+            f"{self.dm.synthetic_neighbors_analysis_path}"
+            f"synthetic_neighbor_similarity_distribution{filename_suffix}_summary.csv",
+        )
+        return summary_output
+
+    def _save_synthetic_neighbor_similarity_legend(self) -> None:
+        """Save the shared dataset-colour legend for similarity distributions.
+
+        Returns:
+            None: A horizontal legend image is saved in the synthetic-neighbor
+            analysis directory for use with title-free dataset panels.
+        """
+        legend_handles = [
+            plt.Line2D(
+                [0],
+                [0],
+                color=dataset_color_dict[dataset_prefix],
+                lw=6,
+                label=dataset_prefix,
+            )
+            for dataset_prefix in av_datasets
+        ]
+        legend_fig = plt.figure(figsize=(6, 0.5), dpi=dpi)
+        legend_axis = legend_fig.add_subplot(111)
+        legend_axis.legend(
+            handles=legend_handles,
+            loc="center",
+            frameon=False,
+            ncol=len(legend_handles),
+            fontsize=14,
+        )
+        legend_axis.axis("off")
+        legend_fig.subplots_adjust(left=0, right=1, top=1, bottom=0)
+        legend_fig.savefig(
+            f"{self.dm.synthetic_neighbors_analysis_path}"
+            "synthetic_neighbor_similarity_distribution_legend.png",
+            dpi=dpi,
+            bbox_inches="tight",
+            pad_inches=0,
+        )
+        plt.close(legend_fig)
+
+    def _plot_synthetic_neighbor_similarity_distribution_axis(
+        self,
+        axis: plt.Axes,
+        similarities: pd.Series,
+        dataset_prefix: str,
+        similarity_mean: float,
+        similarity_std: float,
+        title: Optional[str],
+        transformation: str,
+    ) -> None:
+        """Draw one synthetic-neighbor cosine-similarity distribution.
+
+        Args:
+            axis: Matplotlib axis that receives the histogram.
+            similarities: Valid raw cosine-similarity values to plot.
+            dataset_prefix: Dataset identifier used to select its colour.
+            similarity_mean: Mean of ``similarities`` shown in the annotation.
+            similarity_std: Sample standard deviation shown in the annotation.
+            title: Optional axis title. ``None`` creates a title-free figure.
+            transformation: Plot representation. ``"raw"`` preserves the
+                original similarity scale; ``"log_expanded"`` transforms it
+                as ``-log10(1 - similarity)``.
+
+        Returns:
+            None: The supplied axis is modified in place.
+        """
+        plot_values, bins, xlabel, xlim, tick_positions, tick_labels = (
+            self._similarity_distribution_plot_values(similarities, transformation)
+        )
+        axis.hist(
+            plot_values,
+            bins=bins,
+            density=True,
+            color=dataset_color_dict[dataset_prefix],
+            edgecolor="white",
+            linewidth=0.5,
+        )
+        axis.text(
+            0.03,
+            0.95,
+            f"mean={similarity_mean:.3f}\nstd={similarity_std:.3f}",
+            transform=axis.transAxes,
+            va="top",
+            fontsize=12,
+        )
+        if title is not None:
+            axis.set_title(title, fontsize=16, fontweight="bold")
+        axis.set_xlim(*xlim)
+        axis.set_xlabel(xlabel, fontsize=14)
+        if tick_positions is not None and tick_labels is not None:
+            axis.set_xticks(tick_positions)
+            axis.set_xticklabels(tick_labels)
+        axis.set_ylabel("density", fontsize=14)
+        axis.tick_params(axis="both", labelsize=12)
+        axis.grid(axis="y", linestyle="--", linewidth=0.7, alpha=0.7)
+        axis.set_axisbelow(True)
+
+    def _similarity_distribution_plot_values(
+        self,
+        similarities: pd.Series,
+        transformation: str,
+    ) -> tuple[np.ndarray, np.ndarray, str, tuple[float, float], Optional[np.ndarray], Optional[list[str]]]:
+        """Prepare similarity values and axis settings for one histogram.
+
+        Args:
+            similarities: Raw cosine-similarity values in the closed interval
+                from zero to one.
+            transformation: ``"raw"`` or ``"log_expanded"``.
+
+        Returns:
+            tuple: Histogram values, bin edges, x-axis label, x-axis limits,
+            optional tick positions, and optional tick labels.
+
+        Raises:
+            ValueError: If an unsupported transformation is requested.
+        """
+        raw_values = similarities.to_numpy(dtype=float)
+        if transformation == "raw":
+            return (
+                raw_values,
+                np.linspace(0.0, 1.0, 51),
+                "cosine similarity",
+                (0.0, 1.0),
+                None,
+                None,
+            )
+
+        if transformation == "log_expanded":
+            minimum_gap = 1e-6
+            transformed_values = -np.log10(
+                np.maximum(1.0 - raw_values, minimum_gap)
+            )
+            similarity_ticks = np.array([0.9, 0.99, 0.999, 0.9999, 0.999999])
+            return (
+                transformed_values,
+                np.linspace(0.0, 6.0, 51),
+                "cosine similarity (nonlinear scale)",
+                (0.0, 6.0),
+                -np.log10(1.0 - similarity_ticks),
+                ["0.9", "0.99", "0.999", "0.9999", "1.0"],
+            )
+
+        raise ValueError(f"Unsupported similarity transformation: {transformation!r}.")
+
+    def _active_neighbor_similarity_paths(
+        self,
+        dataset_prefix: str,
+        synthesizer_name: str,
+        epochs: int,
+        metric_neighbors: str,
+        n_neighbors: int,
+    ) -> tuple[str, str]:
+        """Resolve the raw neighbor and summary files for one active run.
+
+        Args:
+            dataset_prefix: Dataset whose active synthetic run is selected.
+            synthesizer_name: Synthesizer directory-name component.
+            epochs: Synthesizer training epochs used to select the run.
+            metric_neighbors: Neighbor metric directory-name component.
+            n_neighbors: Number of selected neighbors in the run.
+
+        Returns:
+            tuple[str, str]: Absolute paths to ``neighbors_df.csv`` and its
+            ``analysis/neighbors_summary.csv`` file.
+
+        Raises:
+            FileNotFoundError: If no matching active run is found.
+            ValueError: If more than one matching active run is found.
+        """
+        pattern = (
+            f"{self.dm.results_path}{dataset_prefix}{os.sep}"
+            f"synth_{synthesizer_name}_epochs_{epochs}_samples_*{os.sep}"
+            f"neighbors_{metric_neighbors}_neighbors_{n_neighbors}{os.sep}"
+            "neighbors_df.csv"
+        )
+        neighbor_paths = sorted(glob.glob(pattern))
+        if not neighbor_paths:
+            raise FileNotFoundError(
+                "Missing active synthetic-neighbor results for "
+                f"dataset={dataset_prefix}: {pattern}."
+            )
+        if len(neighbor_paths) != 1:
+            raise ValueError(
+                "Expected exactly one active synthetic-neighbor run for "
+                f"dataset={dataset_prefix}; found {neighbor_paths}."
+            )
+
+        neighbors_path = neighbor_paths[0]
+        summary_path = os.path.join(
+            os.path.dirname(neighbors_path),
+            "analysis",
+            "neighbors_summary.csv",
+        )
+        if not os.path.exists(summary_path):
+            raise FileNotFoundError(
+                "Missing neighbor-summary statistics for "
+                f"dataset={dataset_prefix}: {summary_path}."
+            )
+        return neighbors_path, summary_path
+
+    @log_method
     def merge_ablation_results(self, comparison_scope: str = "accepted_subset_bb") -> pd.DataFrame:
         """
         Merge selector ablation predictive metrics and explanation usage.
@@ -41,7 +405,10 @@ class GlobalEvaluator:
             "selector_ablation_explanation_usage.csv"
         )
         if not os.path.exists(classification_path) or not os.path.exists(usage_path):
-            self.lm.printl("[Warning] Missing ablation CSVs. Run SelectorSensitivityAnalysis.run_ablation_study first.")
+            self.lm.printl(
+                "[Warning] Missing ablation CSVs. Run "
+                "SelectorSensitivityAnalysis.run_reliability_signal_ablation_study first."
+            )
             return pd.DataFrame()
 
         ablation_df = self.ch.read_dataframe(classification_path, dtype=dtype).copy()

@@ -91,6 +91,8 @@ class Preprocessing:
         return df
 
     def __preprocessing_liver(self, df: pd.DataFrame) -> pd.DataFrame:
+        df = self.__deduplicate_liver(df, target_column="Result", stage="raw")
+
         # Rename columns to camelCase
         df.rename(columns={
             "Age of the patient": "age",
@@ -162,6 +164,37 @@ class Preprocessing:
 
         df[ind] = df.index  # Adding an index column
         df['Outcome'] = df.astype({'Outcome': 'int64'})['Outcome']
+        df = self.__deduplicate_liver(df, target_column="Outcome", stage="post-imputation")
+        return df
+
+    def __deduplicate_liver(
+        self,
+        df: pd.DataFrame,
+        target_column: str,
+        stage: str,
+    ) -> pd.DataFrame:
+        """Keep one unambiguous representative for each Liver feature vector."""
+        feature_columns = [
+            column for column in df.columns
+            if column not in {target_column, ind}
+        ]
+
+        label_counts = df.groupby(feature_columns, dropna=False)[target_column].transform("nunique")
+        conflicting_labels = label_counts > 1
+        n_conflicting_rows = int(conflicting_labels.sum())
+        n_rows_before = len(df)
+
+        df = df.loc[~conflicting_labels].drop_duplicates(
+            subset=feature_columns,
+            keep="first",
+        ).copy()
+
+        self.lm.printl(
+            f"Liver de-duplication ({stage}): "
+            f"removed {n_conflicting_rows} rows from conflicting-label feature groups and "
+            f"{n_rows_before - n_conflicting_rows - len(df)} same-label duplicate rows; "
+            f"{len(df)} rows remain."
+        )
         return df
 
     def __preprocessing_covid(self, df: pd.DataFrame) -> pd.DataFrame:
@@ -222,11 +255,11 @@ class Preprocessing:
         df_large.reset_index(inplace=True, drop=True)
 
         # To fill the ramaining NaN entries, we decided to use the mean value, 
-        # since all the atributes with NaN cases are float dtypes.
+        # since all the attributes with NaN cases are float dtypes.
 
         # But, to maintain the distribution profile of P and N 
         # cases accros the atributes, we used the positive cases mean for each positive row in every column,
-        # and the same for negative cases. Mekr even more evidently the diferences.
+        # and the same for negative cases. Make even more evidently the differences.
 
         df_small.loc[df['SARS-Cov-2 exam result'] == 1] = df_small[df_small['SARS-Cov-2 exam result'] == 1].fillna(df_small[df_small['SARS-Cov-2 exam result'] == 1].mean())
         df_small.loc[df['SARS-Cov-2 exam result'] == 0] = df_small[df_small['SARS-Cov-2 exam result'] == 0].fillna(df_small[df_small['SARS-Cov-2 exam result'] == 0].mean())

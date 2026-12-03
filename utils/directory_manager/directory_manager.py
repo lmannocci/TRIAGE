@@ -90,9 +90,23 @@ class DirectoryManager:
             self.lm.printl(f"Created directory {path}")
 
     def __global_evaluator_directories(self):
+        self.latex_results_path = f"{self.results_path}latex_results{os.sep}"
+        self.__create_directory(self.latex_results_path)
+
+        self.latex_results_images_path = f"{self.latex_results_path}images{os.sep}"
+        self.__create_directory(self.latex_results_images_path)
+
+        self.latex_results_tables_path = f"{self.latex_results_path}tables{os.sep}"
+        self.__create_directory(self.latex_results_tables_path)
+
         # Dedicated folder for global / cross-experiment outputs
         self.global_evaluator_path = f"{self.results_path}global_evaluator{os.sep}"
         self.__create_directory(self.global_evaluator_path)
+
+        self.synthetic_neighbors_analysis_path = (
+            f"{self.global_evaluator_path}synthetic_neighbors{os.sep}"
+        )
+        self.__create_directory(self.synthetic_neighbors_analysis_path)
 
         self.validator_global_path = f"{self.global_evaluator_path}validator{os.sep}"
         self.__create_directory(self.validator_global_path)
@@ -112,11 +126,61 @@ class DirectoryManager:
         self.selector_path = f"{self.global_evaluator_path}selector{os.sep}"
         self.__create_directory(self.selector_path)
 
+        self.selector_dumbell_plot_instance_matched_path = (
+            f"{self.selector_path}dumbell_plot_instance_matched{os.sep}"
+        )
+        self.__create_directory(self.selector_dumbell_plot_instance_matched_path)
+
+        self.selector_dumbell_plot_matched_coverage_path = (
+            f"{self.selector_path}dumbell_plot_matched_coverage{os.sep}"
+        )
+        self.__create_directory(self.selector_dumbell_plot_matched_coverage_path)
+
+        self.selector_case_scatter_f1_path = f"{self.selector_path}case_scatter_f1{os.sep}"
+        self.__create_directory(self.selector_case_scatter_f1_path)
+
         self.selector_sensitivity_analysis_path = f"{self.selector_path}sensitivity_analysis{os.sep}"
         self.__create_directory(self.selector_sensitivity_analysis_path)
 
-        self.selector_sensitivity_analysis_plot_path = f"{self.selector_sensitivity_analysis_path}plot{os.sep}"
-        self.__create_directory(self.selector_sensitivity_analysis_plot_path)
+        self.selector_sensitivity_analysis_threshold_plot_path = (
+            f"{self.selector_sensitivity_analysis_path}threshold_sensitivity{os.sep}"
+        )
+        self.__create_directory(self.selector_sensitivity_analysis_threshold_plot_path)
+
+        self.selector_sensitivity_analysis_predictive_performance_plot_path = (
+            f"{self.selector_sensitivity_analysis_threshold_plot_path}predictive_performance{os.sep}"
+        )
+        self.__create_directory(self.selector_sensitivity_analysis_predictive_performance_plot_path)
+
+        self.selector_sensitivity_analysis_explanation_usage_plot_path = (
+            f"{self.selector_sensitivity_analysis_threshold_plot_path}explanation_usage{os.sep}"
+        )
+        self.__create_directory(self.selector_sensitivity_analysis_explanation_usage_plot_path)
+
+        self.selector_sensitivity_analysis_risk_coverage_path = (
+            f"{self.selector_sensitivity_analysis_path}risk_coverage{os.sep}"
+        )
+        self.__create_directory(self.selector_sensitivity_analysis_risk_coverage_path)
+
+        self.selector_sensitivity_analysis_heatmap_path = (
+            f"{self.selector_sensitivity_analysis_risk_coverage_path}heatmaps{os.sep}"
+        )
+        self.__create_directory(self.selector_sensitivity_analysis_heatmap_path)
+
+        self.selector_sensitivity_analysis_component_risk_coverage_path = (
+            f"{self.selector_sensitivity_analysis_risk_coverage_path}component_risk_coverage{os.sep}"
+        )
+        self.__create_directory(self.selector_sensitivity_analysis_component_risk_coverage_path)
+
+        self.selector_sensitivity_analysis_diagonal_threshold_path = (
+            f"{self.selector_sensitivity_analysis_risk_coverage_path}diagonal_threshold{os.sep}"
+        )
+        self.__create_directory(self.selector_sensitivity_analysis_diagonal_threshold_path)
+
+        self.selector_sensitivity_analysis_target_coverage_comparison_path = (
+            f"{self.selector_sensitivity_analysis_risk_coverage_path}target_coverage_comparison{os.sep}"
+        )
+        self.__create_directory(self.selector_sensitivity_analysis_target_coverage_comparison_path)
 
     def __blackbox_directories(self):
         self.model_path = f"{self.dataset_path}{self.model_name}_{self.model_prefix}{os.sep}"
@@ -220,8 +284,45 @@ class DirectoryManager:
         self.selector_sensitivity_analysis_path = f"{self.selector_path}sensitivity_analysis{os.sep}"
         self.__create_directory(self.selector_sensitivity_analysis_path)
 
-        self.selector_sensitivity_analysis_plot_path = f"{self.selector_sensitivity_analysis_path}plot{os.sep}"
-        self.__create_directory(self.selector_sensitivity_analysis_plot_path)
+        self.selector_sensitivity_analysis_threshold_plot_path = (
+            f"{self.selector_sensitivity_analysis_path}threshold_sensitivity{os.sep}"
+        )
+        self.__create_directory(self.selector_sensitivity_analysis_threshold_plot_path)
+
+        self.selector_sensitivity_analysis_predictive_performance_plot_path = (
+            f"{self.selector_sensitivity_analysis_threshold_plot_path}predictive_performance{os.sep}"
+        )
+        self.__create_directory(self.selector_sensitivity_analysis_predictive_performance_plot_path)
+
+        self.selector_sensitivity_analysis_explanation_usage_plot_path = (
+            f"{self.selector_sensitivity_analysis_threshold_plot_path}explanation_usage{os.sep}"
+        )
+        self.__create_directory(self.selector_sensitivity_analysis_explanation_usage_plot_path)
+
+        self.selector_sensitivity_analysis_risk_coverage_path = (
+            f"{self.selector_sensitivity_analysis_path}risk_coverage{os.sep}"
+        )
+        self.__create_directory(self.selector_sensitivity_analysis_risk_coverage_path)
+
+        self.selector_sensitivity_analysis_heatmap_path = (
+            f"{self.selector_sensitivity_analysis_risk_coverage_path}heatmaps{os.sep}"
+        )
+        self.__create_directory(self.selector_sensitivity_analysis_heatmap_path)
+
+        self.selector_sensitivity_analysis_component_risk_coverage_path = (
+            f"{self.selector_sensitivity_analysis_risk_coverage_path}component_risk_coverage{os.sep}"
+        )
+        self.__create_directory(self.selector_sensitivity_analysis_component_risk_coverage_path)
+
+        self.selector_sensitivity_analysis_diagonal_threshold_path = (
+            f"{self.selector_sensitivity_analysis_risk_coverage_path}diagonal_threshold{os.sep}"
+        )
+        self.__create_directory(self.selector_sensitivity_analysis_diagonal_threshold_path)
+
+        self.selector_sensitivity_analysis_target_coverage_comparison_path = (
+            f"{self.selector_sensitivity_analysis_risk_coverage_path}target_coverage_comparison{os.sep}"
+        )
+        self.__create_directory(self.selector_sensitivity_analysis_target_coverage_comparison_path)
 
         # self.dataset_selector_path = f"{self.selector_path}{self.dataset_prefix}{os.sep}"
         # self.__create_directory(self.dataset_selector_path)

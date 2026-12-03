@@ -118,7 +118,7 @@ avg_text_x_shift_map = {
 synthesizer_name = "ctgan"
 epochs = 2000
 n_samples_synthesizer = 5000
-# n_synth = min(20000, max(3000, int(3 * n_test)))
+# n_synth = min(20000, max(5000, int(3 * n_test)))
 
 # CONFIDENCE ENHANCER
 n_neighbors = 10

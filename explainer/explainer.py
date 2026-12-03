@@ -571,7 +571,7 @@ class Explainer:
         explanations = explainer_df[f'{self.explainer_name}_exp_dict'].tolist()
 
         train_df, test_df, X_train, X_test, y_train, y_test = self.__get_data_model()
-        em: ExplainerMetrics = ExplainerMetrics(self.ch, self.lm, self.dm, self.icm, self.dataset_prefix, self.model_name, self.model_prefix, self.model, self.explainer_name)
+        em: ExplainerMetrics = ExplainerMetrics(self.lm, self.ch, self.dm, self.icm, self.dataset_prefix, self.model_name, self.model_prefix, self.model, self.explainer_name)
         for metric in metrics_list:
             if metric == 'faithfulness':
                 faithfulness_df = em.faithfulness_metric(X_test, test_df, explanations)

@@ -179,9 +179,37 @@ class Selector:
         self._analysis.save_selector_classification_report()
 
     @log_method
-    def plot_selector_vs_bb_accepted_subset_dumbbell_per_dataset(self):
-        self._analysis.plot_selector_vs_bb_accepted_subset_dumbbell_per_dataset()
+    def save_selector_retained_instance_counts(self):
+        """
+        Save descriptive retained-instance counts for TRIAGE and its black-box baselines.
+
+        The report contains raw test-set and selector-evaluable population sizes,
+        total retained counts, coverage, true-label class supports, and class-specific
+        retention rates for TRIAGE, the instance-matched black-box baseline, and the
+        matched-coverage black-box baseline.
+
+        Returns:
+            pandas.DataFrame: One row per retained-instance strategy for the current
+                dataset and selector configuration.
+        """
+        return self._analysis.save_selector_retained_instance_counts()
+
+    @log_method
+    def plot_selector_vs_bb_instance_matched_dumbbell_per_dataset(self):
+        """
+        Plot TRIAGE and black-box metrics on TRIAGE-retained instances.
+
+        Returns:
+            None.
+        """
+        self._analysis.plot_selector_vs_bb_instance_matched_dumbbell_per_dataset()
 
     @log_method
     def plot_selector_vs_bb_matched_coverage_dumbbell_per_dataset(self):
+        """
+        Plot TRIAGE against the confidence-only matched-coverage baseline.
+
+        Returns:
+            None.
+        """
         self._analysis.plot_selector_vs_bb_matched_coverage_dumbbell_per_dataset()

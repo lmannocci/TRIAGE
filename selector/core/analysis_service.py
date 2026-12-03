@@ -456,12 +456,231 @@ class SelectorAnalysisService:
         save_row(path_accepted, bb_metrics_accepted)
         save_row(path_matched_coverage, bb_metrics_matched_coverage)
 
+    def save_selector_retained_instance_counts(self) -> pd.DataFrame:
+        """
+        Save retained-instance counts for TRIAGE and both black-box baselines.
+
+        Counts are computed from true labels.  The instance-matched black-box
+        baseline uses the same retained rows as TRIAGE, while the matched-coverage
+        baseline retains the same number of selector-evaluable rows after ranking
+        black-box confidence deterministically.
+
+        Returns:
+            pandas.DataFrame: One row for each of ``TRIAGE``,
+                ``BB_instance_matched``, and ``BB_matched_coverage``.  The rows
+                include raw-test and selector-evaluable population sizes, retained
+                counts, coverage, class-specific true-label supports, and retention
+                rates relative to both populations.
+        """
+        df_selector = self.ch.read_dataframe(self._selector_df_path(), dtype=dtype).copy()
+        df_bb = self.ch.read_dataframe(
+            f"{self.dm.model_path}{self.ctx.model_name}_predicted.csv",
+            dtype=dtype,
+        ).copy()
+        raw_test_df = self._load_raw_evaluation_test_dataframe()
+
+        target_col = self.ctx.target_col
+        abstain_col = self.ctx.selector_is_abstain_col
+        if df_selector[ind].duplicated().any():
+            raise ValueError("Selector output contains duplicate original_index values.")
+
+        df_selector[abstain_col] = self._as_bool(df_selector[abstain_col])
+        accepted_selector_df = df_selector.loc[~df_selector[abstain_col]].copy()
+        accepted_indices = accepted_selector_df[ind].tolist()
+        instance_matched_bb_df = df_bb[df_bb[ind].isin(accepted_indices)].copy()
+        matched_coverage_bb_df = self._matched_coverage_blackbox_subset(
+            df_selector=df_selector,
+            df_bb=df_bb,
+            n_non_abstain=len(accepted_selector_df),
+        )
+
+        if len(instance_matched_bb_df) != len(accepted_selector_df):
+            raise ValueError(
+                "The instance-matched black-box baseline does not contain the same "
+                "number of rows retained by TRIAGE."
+            )
+        if len(matched_coverage_bb_df) != len(accepted_selector_df):
+            raise ValueError(
+                "The matched-coverage black-box baseline does not contain the same "
+                "number of rows retained by TRIAGE."
+            )
+
+        raw_test_indices = set(raw_test_df[ind].tolist())
+        selector_indices = set(df_selector[ind].tolist())
+        if not selector_indices.issubset(raw_test_indices):
+            missing = selector_indices - raw_test_indices
+            raise ValueError(
+                "Selector output contains rows outside the evaluated test set: "
+                f"{len(missing)} original_index values are missing."
+            )
+
+        raw_target = pd.to_numeric(raw_test_df[target_col], errors="coerce")
+        selector_target = pd.to_numeric(df_selector[target_col], errors="coerce")
+        n_test_class_0 = int((raw_target == 0).sum())
+        n_test_class_1 = int((raw_target == 1).sum())
+        n_evaluable_class_0 = int((selector_target == 0).sum())
+        n_evaluable_class_1 = int((selector_target == 1).sum())
+
+        base_counts = {
+            "n_test_total": len(raw_test_df),
+            "n_selector_evaluable": len(df_selector),
+            "n_excluded_from_selector": len(raw_test_df) - len(df_selector),
+            "n_test_true_class_0": n_test_class_0,
+            "n_test_true_class_1": n_test_class_1,
+            "n_selector_evaluable_true_class_0": n_evaluable_class_0,
+            "n_selector_evaluable_true_class_1": n_evaluable_class_1,
+        }
+
+        rows = [
+            self._build_retained_instance_count_row(
+                strategy="TRIAGE",
+                retained_df=accepted_selector_df,
+                base_counts=base_counts,
+            ),
+            self._build_retained_instance_count_row(
+                strategy="BB_instance_matched",
+                retained_df=instance_matched_bb_df,
+                base_counts=base_counts,
+            ),
+            self._build_retained_instance_count_row(
+                strategy="BB_matched_coverage",
+                retained_df=matched_coverage_bb_df,
+                base_counts=base_counts,
+            ),
+        ]
+        new_df = pd.DataFrame(rows)
+        path = f"{self.dm.selector_path}selector_retained_instance_counts.csv"
+
+        if os.path.exists(path):
+            report_df = self.ch.read_dataframe(path, dtype=dtype)
+            report_df = pd.concat([report_df, new_df], ignore_index=True)
+        else:
+            report_df = new_df
+
+        key_cols = [
+            "dataset_prefix", "model_name", "model_prefix", "explainer_name",
+            "enhancer_name", "llm_name", "rag", "retriever_name", "corpus_name",
+            "return_options", "rag_K_documents", "selector_name", "metric_complete_name", "strategy",
+        ]
+        report_df = report_df.drop_duplicates(subset=key_cols, keep="last")
+        self.ch.save_dataframe(report_df, path)
+        return new_df
+
+    def _load_raw_evaluation_test_dataframe(self) -> pd.DataFrame:
+        """
+        Load the held-out rows that define the model evaluation population.
+
+        Diabetes may use ``sampled_test_idx.csv`` for the evaluated subset; all
+        other datasets use ``test_idx.csv``.  The returned dataframe preserves the
+        preprocessed target labels for the selected original indices.
+
+        Returns:
+            pandas.DataFrame: The raw evaluated test rows, including
+                ``original_index`` and the dataset target column.
+        """
+        sampled_idx_path = f"{self.dm.dataset_path}sampled_test_idx.csv"
+        test_idx_path = f"{self.dm.dataset_path}test_idx.csv"
+        idx_path = sampled_idx_path if os.path.exists(sampled_idx_path) else test_idx_path
+        test_indices = self.ch.read_dataframe(idx_path, dtype=dtype)[ind]
+        preprocessed_df = self.ch.read_dataframe(
+            f"{self.dm.data_path}{self.ctx.dataset_prefix}_preprocessed.csv",
+            dtype=dtype,
+        )
+        raw_test_df = preprocessed_df[preprocessed_df[ind].isin(test_indices)].copy()
+
+        if len(raw_test_df) != len(test_indices):
+            missing = set(test_indices.tolist()) - set(raw_test_df[ind].tolist())
+            raise ValueError(
+                "The preprocessed dataset is missing evaluated test rows: "
+                f"{len(missing)} original_index values are unavailable."
+            )
+        return raw_test_df
+
+    def _build_retained_instance_count_row(
+        self,
+        strategy: str,
+        retained_df: pd.DataFrame,
+        base_counts: dict,
+    ) -> dict:
+        """
+        Build one descriptive retained-instance row for a selection strategy.
+
+        Args:
+            strategy: Human-readable strategy label used in the output CSV.
+            retained_df: Rows retained by the strategy, with the dataset target
+                column containing true labels.
+            base_counts: Population counts shared by all strategies for the
+                current selector configuration.
+
+        Returns:
+            dict: Metadata, retained counts, coverage, and true-label
+            class-specific retention statistics for one strategy.
+        """
+        target = pd.to_numeric(retained_df[self.ctx.target_col], errors="coerce")
+        n_retained = len(retained_df)
+        n_retained_class_0 = int((target == 0).sum())
+        n_retained_class_1 = int((target == 1).sum())
+        n_selector_evaluable = base_counts["n_selector_evaluable"]
+        n_test_total = base_counts["n_test_total"]
+
+        return {
+            "dataset_prefix": self.ctx.dataset_prefix,
+            "model_name": self.ctx.model_name,
+            "model_prefix": self.ctx.model_prefix,
+            "explainer_name": self.ctx.explainer_name,
+            "enhancer_name": self.ctx.enhancer_name,
+            "llm_name": self.ctx.llm_name,
+            "rag": self.ctx.rag,
+            "retriever_name": self.ctx.retriever_name,
+            "corpus_name": self.ctx.corpus_name,
+            "return_options": self.ctx.return_options,
+            "rag_K_documents": self.ctx.rag_K_documents,
+            "selector_name": self.ctx.selector_name,
+            "metric_complete_name": self.ctx.metric_complete_name,
+            "strategy": strategy,
+            **base_counts,
+            "n_retained": n_retained,
+            "coverage_within_evaluable": n_retained / n_selector_evaluable if n_selector_evaluable else np.nan,
+            "coverage_vs_full_test": n_retained / n_test_total if n_test_total else np.nan,
+            "n_retained_true_class_0": n_retained_class_0,
+            "n_retained_true_class_1": n_retained_class_1,
+            "retention_rate_class_0_within_evaluable": (
+                n_retained_class_0 / base_counts["n_selector_evaluable_true_class_0"]
+                if base_counts["n_selector_evaluable_true_class_0"] else np.nan
+            ),
+            "retention_rate_class_1_within_evaluable": (
+                n_retained_class_1 / base_counts["n_selector_evaluable_true_class_1"]
+                if base_counts["n_selector_evaluable_true_class_1"] else np.nan
+            ),
+            "retention_rate_class_0_vs_full_test": (
+                n_retained_class_0 / base_counts["n_test_true_class_0"]
+                if base_counts["n_test_true_class_0"] else np.nan
+            ),
+            "retention_rate_class_1_vs_full_test": (
+                n_retained_class_1 / base_counts["n_test_true_class_1"]
+                if base_counts["n_test_true_class_1"] else np.nan
+            ),
+        }
+
     def _matched_coverage_blackbox_subset(
         self,
         df_selector: pd.DataFrame,
         df_bb: pd.DataFrame,
         n_non_abstain: int,
     ) -> pd.DataFrame:
+        """
+        Select the highest-confidence black-box rows at TRIAGE-matched coverage.
+
+        Args:
+            df_selector: Selector evaluation rows defining the eligible universe.
+            df_bb: Black-box predictions containing confidence scores.
+            n_non_abstain: Number of rows retained by TRIAGE.
+
+        Returns:
+            pandas.DataFrame: Exactly ``n_non_abstain`` black-box rows selected
+            by descending confidence, ascending ``original_index``, and original
+            file order as deterministic tie-breakers.
+        """
         model_conf_col = self.ctx.model_conf_col
 
         # Match the selector evaluation universe exactly. The selector may be
@@ -496,19 +715,67 @@ class SelectorAnalysisService:
         # Keep exactly as many rows as the selector accepted.
         return ranked_df.head(n_non_abstain).drop(columns=["_matched_coverage_original_order"])
 
-    def plot_selector_vs_bb_accepted_subset_dumbbell_per_dataset(self):
+    @staticmethod
+    def _as_bool(series: pd.Series) -> pd.Series:
+        """
+        Convert common serialized boolean representations to booleans.
+
+        Args:
+            series: Boolean or string-like pandas series.
+
+        Returns:
+            pandas.Series: Boolean values where ``true``, ``1``, and ``yes``
+            are interpreted as ``True``.
+        """
+        if series.dtype == bool:
+            return series
+        return series.astype(str).str.lower().isin(["true", "1", "yes"])
+
+    def plot_selector_vs_bb_instance_matched_dumbbell_per_dataset(self):
+        """
+        Plot selector and black-box metrics on the same retained instances.
+
+        Returns:
+            None.
+        """
         self._plot_selector_vs_bb_dumbbell_per_dataset(
             report_filename="selector_classification_reports_on_accepted_subset.csv",
-            output_suffix="accepted_subset",
+            output_path=self.dm.selector_dumbell_plot_instance_matched_path,
+            output_suffix="instance_matched",
         )
 
     def plot_selector_vs_bb_matched_coverage_dumbbell_per_dataset(self):
+        """
+        Plot selector and confidence-selected black-box metrics at matched coverage.
+
+        Returns:
+            None.
+        """
         self._plot_selector_vs_bb_dumbbell_per_dataset(
             report_filename="selector_classification_reports_matched_coverage_bb.csv",
+            output_path=self.dm.selector_dumbell_plot_matched_coverage_path,
             output_suffix="matched_coverage",
         )
 
-    def _plot_selector_vs_bb_dumbbell_per_dataset(self, report_filename: str, output_suffix: str):
+    def _plot_selector_vs_bb_dumbbell_per_dataset(
+        self,
+        report_filename: str,
+        output_path: str,
+        output_suffix: str,
+    ):
+        """
+        Render one selector-versus-black-box dumbbell plot for the active dataset.
+
+        Args:
+            report_filename: Global selector report containing black-box and
+                selector point estimates for the requested comparison.
+            output_path: Directory managed by ``DirectoryManager`` where the
+                plot is written.
+            output_suffix: Comparison identifier included in the output name.
+
+        Returns:
+            None.
+        """
         axis_label_fontsize = 16
         tick_fontsize = 14
 
@@ -557,6 +824,9 @@ class SelectorAnalysisService:
         ax.tick_params(axis="y", labelsize=axis_label_fontsize)
         fig.tight_layout()
 
-        out_path = f"{self.dm.selector_path}{self.ctx.dataset_prefix}_selector_vs_bb_{output_suffix}_dumbbell.png"
+        out_path = (
+            f"{output_path}{self.ctx.dataset_prefix}_selector_vs_bb_"
+            f"{output_suffix}_dumbbell.png"
+        )
         fig.savefig(out_path, dpi=dpi, bbox_inches="tight")
         plt.close(fig)

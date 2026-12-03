@@ -206,6 +206,11 @@ selector_sensitivity_metric_color_dict = {
     "coverage": pastel_palette[4],
 }
 
+selector_risk_coverage_component_color_dict = {
+    "blackbox": pastel_palette[3],
+    "enhancer": pastel_palette[2],
+}
+
 selector_sensitivity_metric_label_dict = {
     "selector_f1-score_macro": "f1-score macro",
     "selector_f1-score_1": "f1-score class 1",

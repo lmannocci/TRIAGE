@@ -659,7 +659,7 @@ class Evaluator:
             new_rows.append(new_row)
 
         key_cols = [
-            "dataset_prefix"
+            "dataset_prefix",
             "model_name",
             "model_prefix",
             "enhancer_name",
@@ -675,6 +675,14 @@ class Evaluator:
 
         if os.path.exists(path_agg):
             agg_df = self.ch.read_dataframe(path_agg, dtype=dtype)
+
+            # Older aggregate files did not store the dataset prefix.  Local
+            # evaluator directories contain one dataset only, so add it before
+            # deduplicating and replacing rows produced with the old schema.
+            if "dataset_prefix" not in agg_df.columns:
+                agg_df["dataset_prefix"] = self.dataset_prefix
+            else:
+                agg_df["dataset_prefix"] = agg_df["dataset_prefix"].fillna(self.dataset_prefix)
         else:
             agg_df = pd.DataFrame(columns=list(new_rows[0].keys()))
 
@@ -882,6 +890,15 @@ class Evaluator:
         # Load existing file if present
         if os.path.exists(path_agg):
             agg_df = self.ch.read_dataframe(path_agg, dtype=dtype)
+
+            # Older local aggregates did not store the dataset prefix.  This
+            # directory belongs to the current dataset, so migrate that schema
+            # before replacing an existing model/explainer summary.
+            if "dataset_prefix" not in agg_df.columns:
+                agg_df["dataset_prefix"] = self.dataset_prefix
+            else:
+                agg_df["dataset_prefix"] = agg_df["dataset_prefix"].fillna(self.dataset_prefix)
+
             agg_df = pd.concat([agg_df, new_row_df], ignore_index=True)
         else:
             agg_df = new_row_df

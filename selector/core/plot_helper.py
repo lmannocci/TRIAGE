@@ -174,16 +174,22 @@ class SelectorPlotHelper:
             - model_low_enhancer_high
 
         Output:
-            one figure with 3 subplots side by side
-            + one separate legend figure
+            one figure with 3 subplots side by side and one separate legend
+            figure, both saved under ``selector/case_scatter_f1``.
         """
 
         case_col = self.ctx.selector_case_col
 
         path_dist = f"{self.dm.en_selector_csv_path}logging_case_distribution.csv"
         path_f1 = f"{self.dm.en_selector_csv_path}f1_report_by_logging_case.csv"
-        out_path = f"{self.dm.global_evaluator_path}{self.ctx.dataset_prefix}_selector_case_scatter_f1.png"
-        out_legend_path = f"{self.dm.global_evaluator_path}selector_case_scatter_f1_legend.png"
+        out_path = (
+            f"{self.dm.selector_case_scatter_f1_path}"
+            f"{self.ctx.dataset_prefix}_selector_case_scatter_f1.png"
+        )
+        out_legend_path = (
+            f"{self.dm.selector_case_scatter_f1_path}"
+            "selector_case_scatter_f1_legend.png"
+        )
 
         if not os.path.exists(path_dist) or not os.path.exists(path_f1):
             self.lm.printl("[Warning] Missing logging-case distribution or F1 report file.")

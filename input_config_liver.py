@@ -90,6 +90,14 @@ corpus_name="StatPearls"
 return_options = True
 rag_K_documents = 10
 
+enhancer_configurations = [
+    ("medrag", "mixtral", True),
+    ("medrag", "mixtral", False),
+    ("medrag", "llama2", True),
+    ("medrag", "llama2", False),
+    ("huggingface", "meditron", False),
+]
+
 # EVALUATOR
 top_k = 3
 metric_exp_ranking = 'rbo'
@@ -113,7 +121,8 @@ avg_text_x_shift_map ={
 # SYNTHESIZER
 synthesizer_name = "ctgan"
 epochs = 2000
-n_samples_synthesizer = 18400
+# min(20_000, max(5_000, int(3 * n_test))) with n_test = 3,775.
+n_samples_synthesizer = 11325
 
 # CONFIDENCE ENHANCER
 n_neighbors = 10
